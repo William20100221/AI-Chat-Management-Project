@@ -183,6 +183,12 @@ test('state: replying, new reply, seen, pinned, recent, done', () => {
   const doneAt = now - 10 * 60 * 1000;
   assert.equal(itemState({ updatedAt: doneAt - 1000 }, { now, override: { done: true, at: doneAt } }), 'done');
   assert.equal(itemState({ updatedAt: doneAt + 1000 }, { now, override: { done: true, at: doneAt } }), 'recent', 'something new after "done" brings it back');
+  // A chat you only opened after marking it done (browser history, a page read) stays done.
+  const opened = { updatedAt: doneAt + 1000, changedAt: doneAt - 1000 };
+  assert.equal(itemState(opened, { now, override: { done: true, at: doneAt } }), 'done', 'opening a chat is not something new');
+  assert.equal(itemState({ ...opened, changedAt: doneAt + 500 }, { now, override: { done: true, at: doneAt } }), 'recent');
+  assert.equal(itemState({ updatedAt: now, changedAt: null }, { now, override: { done: true, at: doneAt } }), 'done', 'history only: no change known');
+  assert.equal(itemState({ ...opened, activity: null, claudeUnread: true }, { now, openedAt: doneAt }), 'recent', 'opened here after the last change, even if the browser opened it later');
 });
 
 // ---- chat export ----
