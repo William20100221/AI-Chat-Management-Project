@@ -77,13 +77,17 @@ function blankChat(platform, uuid) {
     platform,
     title: null,
     createdAt: null,
-    updatedAt: null,
+    updatedAt: null, // last change or last time you had it open
+    changedAt: null, // last change only: a reply, a new message, the site's own date
     questions: [],
     firstMessage: null,
     lastMessage: null,
     activity: null,
   };
 }
+
+// Chats saved by older versions have no changedAt; their updatedAt is the best guess.
+const changedOf = (chat) => (chat.changedAt !== undefined ? chat.changedAt || 0 : chat.updatedAt || 0);
 
 function mergeLoaded(state, chat) {
   const existing = state.chats[chat.id] || blankChat(chat.platform, chat.uuid);
@@ -93,6 +97,7 @@ function mergeLoaded(state, chat) {
     title: chat.title && !PLACEHOLDER_TITLES.has(chat.title) ? chat.title : existing.title,
     createdAt: chat.createdAt || existing.createdAt,
     updatedAt: Math.max(chat.updatedAt || 0, existing.updatedAt || 0) || null,
+    changedAt: Math.max(chat.updatedAt || 0, changedOf(existing)) || null,
     questions: hasMessages ? chat.questions : existing.questions,
     firstMessage: hasMessages ? chat.firstMessage : existing.firstMessage,
     lastMessage: hasMessages ? chat.lastMessage : existing.lastMessage,
@@ -129,6 +134,7 @@ function markReply(state, event, at) {
     chat.claudeUnread = null; // an older "read" flag no longer applies to this new reply
   }
   chat.updatedAt = Math.max(chat.updatedAt || 0, at);
+  chat.changedAt = Math.max(changedOf(chat), at);
   state.chats[id] = chat;
 }
 
@@ -146,8 +152,12 @@ function markPage(state, event, at) {
   const uuid = normId(platform, event.uuid);
   const id = chatItemId(platform, uuid);
   const chat = state.chats[id] || blankChat(platform, uuid);
+  if (chat.changedAt === undefined) chat.changedAt = chat.updatedAt || null; // saved by an older version
   const title = cleanTitle(platform, event.title);
   if (title) chat.title = title;
+  // Only a page that shows more than we knew is a change; the first read of a chat isn't.
+  const knewContent = chat.questions.length > 0 || Boolean(chat.lastMessage);
+  const before = { questions: chat.questions.length, reply: chat.lastMessage && chat.lastMessage.text };
   if (Array.isArray(event.questions) && event.questions.length) {
     chat.questions = mergeQuestions(chat.questions, event.questions);
     if (!chat.firstMessage) chat.firstMessage = chat.questions[0];
@@ -155,6 +165,8 @@ function markPage(state, event, at) {
   if (event.reply && event.reply.trim()) chat.lastMessage = { role: 'assistant', text: snippet(event.reply), at };
   else if (!chat.lastMessage && chat.questions.length) chat.lastMessage = chat.questions[chat.questions.length - 1];
   chat.updatedAt = Math.max(chat.updatedAt || 0, at); // you had it open (or it changed): like "last opened"
+  const grew = chat.questions.length > before.questions || Boolean(event.reply && event.reply.trim() && chat.lastMessage.text !== before.reply);
+  if (knewContent && grew) chat.changedAt = Math.max(chat.changedAt || 0, at);
   state.chats[id] = chat;
   if (event.probe && typeof event.probe === 'object') {
     const probe = {};
@@ -246,6 +258,7 @@ function combineChats(exportChats, state) {
       title: web.title && !PLACEHOLDER_TITLES.has(web.title) ? web.title : base.title,
       createdAt: base.createdAt || web.createdAt,
       updatedAt: Math.max(base.updatedAt || 0, web.updatedAt || 0) || null,
+      changedAt: Math.max(changedOf(base), changedOf(web)) || null,
       questions: webHasMessages ? web.questions : base.questions,
       firstMessage: webHasMessages ? web.firstMessage : base.firstMessage,
       lastMessage: webHasMessages ? web.lastMessage : base.lastMessage,

@@ -144,6 +144,40 @@ test('web chats: combined with the export, live data wins where newer', () => {
   assert.equal(chat.activity.finishedAt, T);
 });
 
+test('web chats: opening a chat moves updatedAt but not changedAt, so "done" stays done', () => {
+  const state = emptyWebState();
+  const doneAt = T + 60000;
+  applyWebEvents(state, [
+    { platform: 'gemini', type: 'page', uuid: '3f1a2b4c5d6e7f80', at: T, title: 'Rain', questions: ['Will it rain?'], reply: 'Probably.' },
+  ], T + 1000);
+  const id = 'gemini:chat:3f1a2b4c5d6e7f80';
+  assert.equal(state.chats[id].changedAt, null, 'the first read of a chat is not a change');
+
+  // Marked done, then looked at again: same questions, same reply.
+  applyWebEvents(state, [{ platform: 'gemini', type: 'page', uuid: '3f1a2b4c5d6e7f80', at: T + 120000, title: 'Rain', questions: ['Will it rain?'], reply: 'Probably.' }], T + 121000);
+  const chat = state.chats[id];
+  assert.equal(chat.updatedAt, T + 120000, 'still counts as recently opened');
+  assert.equal(itemState(chat, { now: T + 130000, override: { done: true, at: doneAt } }), 'done');
+
+  // Something new on the page brings it back.
+  applyWebEvents(state, [{ platform: 'gemini', type: 'page', uuid: '3f1a2b4c5d6e7f80', at: T + 180000, title: 'Rain', questions: ['Will it rain?', 'And tomorrow?'], reply: 'Sunny.' }], T + 181000);
+  assert.equal(state.chats[id].changedAt, T + 180000);
+  assert.equal(itemState(state.chats[id], { now: T + 190000, override: { done: true, at: doneAt } }), 'recent');
+
+  // A reply always counts.
+  const replied = emptyWebState();
+  applyWebEvents(replied, [{ type: 'reply-finished', uuid: A, at: T }], T);
+  assert.equal(replied.chats[`chat:${A}`].changedAt, T);
+});
+
+test('web chats: chats saved by older versions (no changedAt) keep their date as the last change', () => {
+  const state = { ...emptyWebState(), chats: { [`chat:${A}`]: { id: `chat:${A}`, uuid: A, platform: 'claude', title: 'Old', createdAt: T - 5000, updatedAt: T - 1000, questions: [{ role: 'user', text: 'Hi', at: null }], firstMessage: null, lastMessage: null, activity: null } } };
+  applyWebEvents(state, [{ type: 'page', uuid: A, at: T, title: 'Old', questions: ['Hi'] }], T);
+  assert.equal(state.chats[`chat:${A}`].changedAt, T - 1000);
+  const [combined] = combineChats([], state);
+  assert.equal(combined.changedAt, T - 1000);
+});
+
 // ---- the local bridge the extension talks to ----
 
 function request(port, { method = 'POST', path = '/v1/events', headers = {}, body } = {}) {
