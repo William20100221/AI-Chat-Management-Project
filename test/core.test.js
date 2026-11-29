@@ -65,6 +65,21 @@ test('transcript: knows whether Claude is still replying', () => {
   assert.equal(s.pending, false, 'helper-agent lines are ignored');
 });
 
+test('transcript: shell commands you ran with "!" and background-task notes are not questions', () => {
+  const s = emptySummary();
+  applyEntry(s, user('Fix the bug', '2026-09-28T10:00:00Z'));
+  applyEntry(s, assistant('Fixed it.', '2026-09-28T10:00:20Z'));
+  applyEntry(s, user('<bash-input>git status</bash-input>', '2026-09-28T10:01:00Z'));
+  applyEntry(s, user('<bash-stdout>On branch main</bash-stdout><bash-stderr></bash-stderr>', '2026-09-28T10:01:01Z'));
+  assert.equal(s.pending, false, 'Claude does not reply to your own shell command');
+  assert.deepEqual(s.questions.map((q) => q.text), ['Fix the bug']);
+  assert.equal(s.lastMessage.text, 'Fixed it.');
+
+  applyEntry(s, user('<task-notification><task-id>b1</task-id><status>completed</status></task-notification>', '2026-09-28T10:02:00Z'));
+  assert.equal(s.pending, true, 'Claude carries on after a background task finishes');
+  assert.equal(s.questions.length, 1);
+});
+
 test('transcript: knows when Claude is asking you something', () => {
   const s = emptySummary();
   applyEntry(s, user('Set up the project', '2026-09-28T10:00:00Z'));
