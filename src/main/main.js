@@ -589,9 +589,9 @@ function registerIpc() {
 
   ipcMain.handle('export:import', async () => {
     const result = await dialog.showOpenDialog(win, {
-      title: 'Choose your Claude data export',
+      title: 'Choose your chat data export',
       defaultPath: app.getPath('downloads'),
-      filters: [{ name: 'Claude data export', extensions: ['zip', 'json'] }],
+      filters: [{ name: 'Chat data export', extensions: ['zip', 'json', 'jsonl'] }],
       properties: ['openFile'],
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };

@@ -46,12 +46,23 @@ function defaults() {
   };
 }
 
+function plainObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
 class Store {
   constructor(file) {
     this.file = file;
     this.data = defaults();
+    let text = null;
     try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      text = fs.readFileSync(file, 'utf8');
+    } catch {
+      return; // first run
+    }
+    try {
+      const saved = JSON.parse(text.replace(/^\uFEFF/, ''));
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('not saved data');
       const settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
       if (saved.settings && saved.settings.workingDays && !saved.settings.recentDays) {
         settings.recentDays = saved.settings.workingDays; // renamed in 0.2
@@ -61,14 +72,26 @@ class Store {
         ...this.data,
         ...saved,
         settings,
-        seenFiles: saved.seenFiles || saved.seenZips || {},
+        overrides: plainObject(saved.overrides),
+        seen: plainObject(saved.seen),
+        chats: Array.isArray(saved.chats) ? saved.chats : [],
+        windowBounds: plainObject(saved.windowBounds),
+        seenFiles: plainObject(saved.seenFiles || saved.seenZips),
         web: normalizeWebState(saved.web),
         lastImports: saved.lastImports || (saved.lastImport ? { claude: saved.lastImport } : {}),
       };
       delete this.data.seenZips;
       delete this.data.lastImport;
     } catch {
-      // first run, or an unreadable file: start fresh
+      // A damaged file (a crash or a full disk while saving, a bad edit): start fresh, but keep
+      // a copy next to it so your pins, done marks and imported chats aren't lost for good.
+      this.data = defaults();
+      this.recoveredFrom = `${file}.broken`;
+      try {
+        fs.copyFileSync(file, this.recoveredFrom);
+      } catch {
+        this.recoveredFrom = null;
+      }
     }
   }
 
