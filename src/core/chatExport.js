@@ -163,7 +163,7 @@ function readExportZip(buffer) {
   for (const [name, bytes] of Object.entries(files)) {
     let values;
     try {
-      values = parseDataFile(name, strFromU8(bytes));
+      values = parseDataFile(name, strFromU8(bytes).replace(/^\uFEFF/, ''));
     } catch {
       continue;
     }
@@ -196,17 +196,18 @@ function parseManifest(value) {
   return { createdAt: toMillis(value.created_at) || Date.now(), files };
 }
 
-// Accepts an export .zip, a manifest .json, or an already-unzipped conversations .json.
+// Accepts an export .zip, a manifest .json, or an already-unzipped conversations .json / .jsonl.
 // Returns { kind: 'chats', chats, part } | { kind: 'manifest', manifest } | null.
 async function readExportFile(filePath) {
   const { size } = await fsp.stat(filePath);
   const name = path.basename(filePath);
-  if (/\.json$/i.test(name)) {
+  if (DATA_FILE.test(name)) {
     if (size > MAX_ZIP_BYTES) return null;
-    const value = JSON.parse(await fsp.readFile(filePath, 'utf8'));
-    const manifest = parseManifest(value);
+    // Notepad and some tools save a byte-order mark first, which JSON.parse refuses.
+    const values = parseDataFile(name, (await fsp.readFile(filePath, 'utf8')).replace(/^\uFEFF/, ''));
+    const manifest = values.length === 1 ? parseManifest(values[0]) : null;
     if (manifest) return { kind: 'manifest', manifest };
-    const chats = parseConversations(value);
+    const chats = parseConversations(values.length === 1 ? values[0] : values);
     return chats.length ? { kind: 'chats', chats, part: 0, platform: chats[0].platform } : null;
   }
   if (size > MAX_ZIP_BYTES) throw new Error('File is too large to be a chat export');
