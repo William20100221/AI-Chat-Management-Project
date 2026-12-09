@@ -252,6 +252,8 @@ test('scanner: chats from browser history join the export and extension ones, fo
   assert.equal(claude.questions.length, 1, 'and its messages');
   assert.equal(claude.updatedAt, T - 1000, 'opened more recently than the export says');
   assert.equal(claude.lastOpenedAt, T - 1000);
+  assert.equal(claude.changedAt, T - 8e6, 'opening it is not a change: "done" stays done');
+  assert.equal(gemini.changedAt, null, 'history only says it was opened');
 
   assert.equal(byId.get(`chatgpt:chat:${G1}`).title, 'Essay outline');
   const cli = byId.get('gemini:cli:g-1');

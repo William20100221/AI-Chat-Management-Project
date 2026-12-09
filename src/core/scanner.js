@@ -407,7 +407,9 @@ class Scanner {
     for (const seen of historyResult.chats) {
       const chat = chats.get(seen.id);
       if (chat) {
-        // Already known from the export or the extension: add when you last opened it.
+        // Already known from the export or the extension: add when you last opened it. Opening it
+        // counts for "recent", not as a change (so it doesn't undo "done").
+        if (chat.changedAt === undefined) chat.changedAt = chat.updatedAt || null;
         chat.lastOpenedAt = seen.updatedAt;
         chat.seenIn = seen.browsers;
         if (!chat.title || PLACEHOLDER_TITLE.test(chat.title)) chat.title = seen.title;
@@ -420,6 +422,7 @@ class Scanner {
           title: seen.title,
           createdAt: seen.createdAt,
           updatedAt: seen.updatedAt,
+          changedAt: null, // history only says you opened it, not that it changed
           lastOpenedAt: seen.updatedAt,
           historyUrl: seen.url,
           seenIn: seen.browsers,
@@ -601,6 +604,7 @@ function chatItem(chat) {
     untitled: !chat.title || PLACEHOLDER_TITLE.test(chat.title),
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
+    changedAt: chat.changedAt !== undefined ? chat.changedAt : chat.updatedAt || null,
     lastOpenedAt: chat.lastOpenedAt || null,
     seenIn: chat.seenIn || null,
     archived: chat.archived === true,

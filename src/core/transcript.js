@@ -12,7 +12,8 @@ const fs = require('fs');
 const readline = require('readline');
 const { truncate, snippet, contentText, toMillis } = require('./text');
 
-// User lines that are not questions: slash commands, command output, interruptions.
+// User lines that are not questions: slash commands, command output, interruptions, and shell
+// commands you ran yourself with "!" (Claude doesn't reply to those).
 const NOISE_PREFIXES = [
   '<command-name>',
   '<command-message>',
@@ -20,8 +21,14 @@ const NOISE_PREFIXES = [
   '<local-command-stdout>',
   '<local-command-stderr>',
   '<local-command-caveat>',
+  '<bash-input>',
+  '<bash-stdout>',
+  '<bash-stderr>',
   'Caveat: The messages below',
 ];
+// Lines Claude Code adds for Claude to act on (a background task finished): Claude carries on,
+// but they aren't your questions.
+const SYSTEM_PREFIXES = ['<task-notification>', '<user-prompt-submit-hook>'];
 const INTERRUPTED = '[Request interrupted';
 const FINISHED_STOP_REASONS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal']);
 
@@ -116,6 +123,10 @@ function applyEntry(summary, entry) {
         break;
       }
       if (NOISE_PREFIXES.some((prefix) => text.startsWith(prefix))) break;
+      if (SYSTEM_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+        summary.pending = true;
+        break;
+      }
       const message = { role: 'user', text: snippet(text), at };
       summary.questions.push(message);
       if (!summary.firstMessage) summary.firstMessage = message;
