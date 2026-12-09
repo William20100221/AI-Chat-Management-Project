@@ -46,6 +46,21 @@ function defaults() {
   };
 }
 
+// The saved file's text, or null when there is none yet. On Windows an antivirus or backup tool can
+// hold the file for a moment; starting fresh then would overwrite everything you saved on the
+// next change, so try again for about a second before treating it as damaged.
+function readWithRetry(file) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fs.readFileSync(file, 'utf8');
+    } catch (error) {
+      if (error && error.code === 'ENOENT') return null;
+      if (attempt >= 4) return ''; // still unreadable: handled like a damaged file
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+}
+
 function plainObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
@@ -54,12 +69,8 @@ class Store {
   constructor(file) {
     this.file = file;
     this.data = defaults();
-    let text = null;
-    try {
-      text = fs.readFileSync(file, 'utf8');
-    } catch {
-      return; // first run
-    }
+    const text = readWithRetry(file);
+    if (text === null) return; // first run
     try {
       const saved = JSON.parse(text.replace(/^\uFEFF/, ''));
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('not saved data');
@@ -91,12 +102,23 @@ class Store {
         fs.copyFileSync(file, this.recoveredFrom);
       } catch {
         this.recoveredFrom = null;
+        this.backupBeforeSave = true; // still locked: copy it aside before the first save instead
       }
     }
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    if (this.backupBeforeSave) {
+      try {
+        fs.copyFileSync(this.file, `${this.file}.broken`);
+        this.recoveredFrom = `${this.file}.broken`;
+        this.backupBeforeSave = false;
+      } catch (error) {
+        if (error && error.code === 'ENOENT') this.backupBeforeSave = false;
+        else return; // never overwrite a file we could not read or keep a copy of
+      }
+    }
     const json = JSON.stringify(this.data);
     const tmp = `${this.file}.tmp`;
     try {

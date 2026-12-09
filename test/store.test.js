@@ -53,3 +53,51 @@ test('chat export: picks a .jsonl file or a .json saved with a byte-order mark',
   fs.writeFileSync(bom, `﻿${JSON.stringify([chat('c')])}`);
   assert.deepEqual((await readExportFile(bom)).chats.map((c) => c.title), ['Chat c']);
 });
+
+test('store: a state file another program holds for a moment is read, not replaced', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ overrides: { 'chat:a': { pinned: true } } }));
+  const real = fs.readFileSync;
+  let busy = 2;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file && busy > 0) {
+      busy--;
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    }
+    return real.call(this, p, ...rest);
+  };
+  try {
+    const store = new Store(file);
+    assert.equal(store.override('chat:a').pinned, true, 'read once the other program let go');
+  } finally {
+    fs.readFileSync = real;
+  }
+});
+
+test('store: a state file that stays locked is copied aside before it is ever overwritten', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ overrides: { 'chat:a': { pinned: true } } }));
+  const realRead = fs.readFileSync;
+  const realCopy = fs.copyFileSync;
+  let locked = true;
+  fs.readFileSync = function (p, ...rest) {
+    if (p === file && locked) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return realRead.call(this, p, ...rest);
+  };
+  fs.copyFileSync = function (from, ...rest) {
+    if (from === file && locked) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return realCopy.call(this, from, ...rest);
+  };
+  try {
+    const store = new Store(file);
+    store.setMark('chat:b', 'pinned'); // still locked: nothing is written
+    assert.match(realRead(file, 'utf8'), /chat:a/);
+    locked = false;
+    store.setMark('chat:c', 'pinned'); // free again: the old file is kept, then saved over
+    assert.match(realRead(`${file}.broken`, 'utf8'), /chat:a/);
+    assert.match(realRead(file, 'utf8'), /chat:c/);
+  } finally {
+    fs.readFileSync = realRead;
+    fs.copyFileSync = realCopy;
+  }
+});
